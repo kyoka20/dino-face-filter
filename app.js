@@ -1,6 +1,6 @@
-import { DinoRenderer } from "./dinoRenderer.js?v=4";
-import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=4";
-import { DinoSoundFX } from "./soundFx.js?v=4";
+import { DinoRenderer } from "./dinoRenderer.js?v=5";
+import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=5";
+import { DinoSoundFX } from "./soundFx.js?v=5";
 
 const VISION_BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
@@ -144,7 +144,7 @@ function resizeCanvas() {
 window.addEventListener("resize", resizeCanvas);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    soundFx.setFireActive(false);
+    soundFx.setFireLevel(0);
   }
 });
 
@@ -228,32 +228,32 @@ function renderLoop(now) {
   dinoRenderer.pruneFaces(faces.length);
   fireSystem.pruneFaces(faces.length);
 
-  let anyFaceBreathingFire = false;
+  let maxFireLevel = 0;
 
   for (let i = 0; i < faces.length; i++) {
     const landmarks = faces[i];
     const jawOpen = getJawOpenScore(blendshapesList[i]);
     const face = dinoRenderer.updateFaceState(i, landmarks, mapPoint, jawOpen, dt);
-    const { isOpen } = fireSystem.updateMouthState(i, face.jaw);
+    const { level } = fireSystem.updateMouthState(i, face.jaw);
 
-    // Draw cute bright-green Dino hood around the face
-    dinoRenderer.drawDinoCostume(ctx, face, isOpen, timeSec);
+    // Draw cute bright-green Dino hood around the face (extra excited at Level 2!)
+    dinoRenderer.drawDinoCostume(ctx, face, level === 2, timeSec);
 
-    // Draw Blender 3D volumetric fire jet anchored to mouth
-    fireSystem.updateAndDrawFaceJet(ctx, i, face, isOpen, dt);
+    // Draw Blender 3D volumetric fire jet (Level 1 = small flame, Level 2 = massive flame!)
+    fireSystem.updateAndDrawFaceJet(ctx, i, face, level, dt);
 
-    if (isOpen) {
-      anyFaceBreathingFire = true;
+    if (level > maxFireLevel) {
+      maxFireLevel = level;
+    }
 
-      if (!hintDismissed) {
-        hintDismissed = true;
-        hintPill.classList.add("fade-out");
-      }
+    if (level === 2 && !hintDismissed) {
+      hintDismissed = true;
+      hintPill.classList.add("fade-out");
     }
   }
 
-  // Continuous bassy fire roar + sub-bass ignition punch synced to mouth open state
-  soundFx.setFireActive(anyFaceBreathingFire);
+  // Dynamic 2-level bass fire audio synced to widest open mouth
+  soundFx.setFireLevel(maxFireLevel);
 
   // 4. Update & render crisp fire embers on top
   fireSystem.updateEmbers(dt);

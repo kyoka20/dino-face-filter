@@ -14,7 +14,7 @@ export class DinoSoundFX {
   constructor() {
     this.ctx = null;
     this.enabled = true;
-    this.isActive = false;
+    this.currentLevel = 0; // 0 = off, 1 = small flame, 2 = big roaring flame
     this.lastIgnitionMs = 0;
 
     this.masterGain = null;
@@ -62,7 +62,7 @@ export class DinoSoundFX {
   setEnabled(val) {
     this.enabled = val;
     if (!val) {
-      this.setFireActive(false);
+      this.setFireLevel(0);
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(val ? 1.0 : 0.0, this.ctx.currentTime, 0.03);
@@ -207,39 +207,70 @@ export class DinoSoundFX {
     this.crackleBuffer = crackle;
   }
 
-  setFireActive(active) {
+  /**
+   * 2-Level Dynamic Fire Audio:
+   *   0 = off (smooth reverberant tail)
+   *   1 = mouth slightly open -> soft warm mini-flame hiss/rumble
+   *   2 = mouth wide open -> MASSIVE sub-bass "FWOOM!" punch + full roaring bass fire!
+   */
+  setFireLevel(level) {
     if (!this.enabled || !this.ctx || !this.roarBuffer) {
-      if (!active && this.activeLoop) {
+      if (this.activeLoop) {
         this._stopRoarLoop();
       }
-      this.isActive = false;
+      this.currentLevel = 0;
       return;
     }
 
-    // Auto-recover if iOS Safari suspended/interrupted AudioContext after getUserMedia
-    if (active && this.ctx.state !== "running") {
+    if (level > 0 && this.ctx.state !== "running") {
       this.ctx.resume().catch(() => {});
     }
 
-    if (active && !this.isActive) {
-      this.isActive = true;
-      this._triggerIgnitionPunch();
-      this._startRoarLoop();
-    } else if (!active && this.isActive) {
-      this.isActive = false;
+    const prev = this.currentLevel;
+    if (level === prev) return;
+    this.currentLevel = level;
+
+    if (level === 0) {
       this._stopRoarLoop();
+      return;
+    }
+
+    if (prev === 0) {
+      // Starting from closed mouth
+      if (level === 2) {
+        this._triggerIgnitionPunch(1.0);
+      } else {
+        this._triggerIgnitionPunch(0.32);
+      }
+      this._startRoarLoop(level);
+    } else if (level === 2 && prev === 1) {
+      // Escalated from Level 1 (small) -> Level 2 (MEGA): trigger full bass FWOOM!
+      this._triggerIgnitionPunch(1.0);
+      this._updateRoarIntensity(2);
+    } else if (level === 1 && prev === 2) {
+      // Stepped down from Level 2 -> Level 1: smoothly dial roar back down
+      this._updateRoarIntensity(1);
     }
   }
 
-  _triggerIgnitionPunch() {
+  _updateRoarIntensity(level) {
+    if (!this.activeLoop || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const isLv2 = level === 2;
+    this.activeLoop.roarGain.gain.setTargetAtTime(isLv2 ? 0.96 : 0.34, now, 0.07);
+    this.activeLoop.roarLP.frequency.setTargetAtTime(isLv2 ? 620 : 270, now, 0.08);
+    this.activeLoop.crackleGain.gain.setTargetAtTime(isLv2 ? 0.44 : 0.18, now, 0.08);
+  }
+
+  _triggerIgnitionPunch(strength = 1.0) {
     const nowMs = performance.now();
-    if (nowMs - this.lastIgnitionMs < 300) return;
+    if (nowMs - this.lastIgnitionMs < 260) return;
     this.lastIgnitionMs = nowMs;
 
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Layer A: Deep Sub-Bass Ignition Drop (125Hz -> 46Hz)
+    // Layer A: Deep Sub-Bass Ignition Drop (125Hz -> 42Hz)
     const subOsc = ctx.createOscillator();
     const subGain = ctx.createGain();
     subOsc.type = "sine";
@@ -248,7 +279,7 @@ export class DinoSoundFX {
     subOsc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
 
     subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(0.92, now + 0.015);
+    subGain.gain.linearRampToValueAtTime(0.95 * strength, now + 0.015);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
     subOsc.connect(subGain);
@@ -256,7 +287,7 @@ export class DinoSoundFX {
     subOsc.start(now);
     subOsc.stop(now + 0.40);
 
-    // Layer B: Punchy Phone-Speaker Bass Harmonic ("BOOF!" 210Hz -> 95Hz)
+    // Layer B: Punchy Phone-Speaker Bass Harmonic ("BOOF!" 210Hz -> 92Hz)
     const midBass = ctx.createOscillator();
     const midFilter = ctx.createBiquadFilter();
     const midGain = ctx.createGain();
@@ -269,7 +300,7 @@ export class DinoSoundFX {
     midFilter.frequency.exponentialRampToValueAtTime(160, now + 0.22);
 
     midGain.gain.setValueAtTime(0.001, now);
-    midGain.gain.linearRampToValueAtTime(0.68, now + 0.012);
+    midGain.gain.linearRampToValueAtTime(0.72 * strength, now + 0.012);
     midGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
 
     midBass.connect(midFilter);
@@ -292,7 +323,7 @@ export class DinoSoundFX {
 
     const bGain = ctx.createGain();
     bGain.gain.setValueAtTime(0.001, now);
-    bGain.gain.linearRampToValueAtTime(0.88, now + 0.035);
+    bGain.gain.linearRampToValueAtTime(0.88 * strength, now + 0.035);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
     burst.connect(bp);
@@ -302,7 +333,7 @@ export class DinoSoundFX {
     burst.stop(now + 0.40);
   }
 
-  _startRoarLoop() {
+  _startRoarLoop(level = 2) {
     if (this.activeLoop) {
       this._stopRoarLoop();
     }
@@ -310,6 +341,7 @@ export class DinoSoundFX {
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const offset = Math.random() * 1.5;
+    const isLv2 = level === 2;
 
     // 1. Thick Bassy Flamethrower Roar
     const roarSrc = ctx.createBufferSource();
@@ -318,20 +350,20 @@ export class DinoSoundFX {
 
     const roarLP = ctx.createBiquadFilter();
     roarLP.type = "lowpass";
-    roarLP.frequency.setValueAtTime(520, now);
+    roarLP.frequency.setValueAtTime(isLv2 ? 620 : 270, now);
     roarLP.Q.value = 1.4;
 
     const lfo = ctx.createOscillator();
     const lfoDepth = ctx.createGain();
     lfo.type = "sine";
     lfo.frequency.value = 5.8;
-    lfoDepth.gain.value = 180;
+    lfoDepth.gain.value = 150;
     lfo.connect(lfoDepth);
     lfoDepth.connect(roarLP.frequency);
 
     const roarGain = ctx.createGain();
     roarGain.gain.setValueAtTime(0.001, now);
-    roarGain.gain.linearRampToValueAtTime(0.92, now + 0.07);
+    roarGain.gain.linearRampToValueAtTime(isLv2 ? 0.96 : 0.34, now + 0.07);
 
     roarSrc.connect(roarLP);
     roarLP.connect(roarGain);
@@ -348,7 +380,7 @@ export class DinoSoundFX {
 
     const crackleGain = ctx.createGain();
     crackleGain.gain.setValueAtTime(0.001, now);
-    crackleGain.gain.linearRampToValueAtTime(0.42, now + 0.1);
+    crackleGain.gain.linearRampToValueAtTime(isLv2 ? 0.44 : 0.18, now + 0.1);
 
     crackleSrc.connect(crackleHP);
     crackleHP.connect(crackleGain);
