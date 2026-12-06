@@ -1,0 +1,18 @@
+{
+  "name": "Dino Cam - Cute Dino Face Filter",
+  "short_name": "Dino Cam",
+  "description": "Filter wajah kostum dinosaurus hijau lucu dengan efek sembur api saat buka mulut!",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#052e16",
+  "theme_color": "#22c55e",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

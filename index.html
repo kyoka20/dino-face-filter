@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#22c55e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dino Cam" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>Dino Cam — Cute Dino Face Filter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <!-- Hidden video element for webcam feed -->
+    <video id="webcam" playsinline autoplay muted></video>
+
+    <!-- Main rendered filter canvas -->
+    <canvas id="outputCanvas"></canvas>
+
+    <!-- Flash effect on photo capture -->
+    <div id="flashOverlay" class="flash-overlay" aria-hidden="true"></div>
+
+    <!-- Top minimal bar (visible when camera active) -->
+    <header id="topBar" class="top-bar hidden">
+      <div class="brand-pill">
+        <span class="brand-dot"></span>
+        <span>Dino Cam</span>
+      </div>
+      <div class="top-actions">
+        <button id="btnSound" class="icon-btn" type="button" aria-label="Suara" title="Suara">
+          <svg id="iconSoundOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button id="btnFlip" class="icon-btn" type="button" aria-label="Ganti Kamera" title="Ganti Kamera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 16h5v5"></path>
+          </svg>
+        </button>
+        <button id="btnSettings" class="icon-btn" type="button" aria-label="Atur Api" title="Atur Api">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Compact settings popover (progressive disclosure) -->
+    <section id="settingsPanel" class="settings-panel hidden" aria-label="Pengaturan Filter">
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>Sensitivitas Mulut</span>
+          <strong id="mouthValLabel">Normal</strong>
+        </div>
+        <input id="mouthSensitivity" type="range" min="1" max="3" step="1" value="2" />
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">
+          <span>Banyaknya Api</span>
+          <strong id="fireRateLabel">Pas</strong>
+        </div>
+        <input id="fireIntensity" type="range" min="1" max="3" step="1" value="2" />
+      </div>
+    </section>
+
+    <!-- Bottom controls (visible when camera active) -->
+    <footer id="bottomBar" class="bottom-bar hidden">
+      <div id="hintPill" class="hint-pill">Buka mulut untuk sembur api! 🔥</div>
+      <div class="shutter-wrap">
+        <button id="btnCapture" class="shutter-btn" type="button" aria-label="Ambil Foto">
+          <span class="shutter-inner"></span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Start / Loading Overlay -->
+    <section id="startOverlay" class="start-overlay">
+      <div class="start-card">
+        <img src="icon.svg" alt="Dino Cam" class="start-logo" />
+        <h1>Dino Cam</h1>
+        <p class="start-desc">Pakai kostum dino hijau lucu &amp; buka mulut buat sembur api!</p>
+        <button id="btnStart" class="primary-btn" type="button">
+          <span id="btnStartText">Mulai Kamera</span>
+        </button>
+        <p id="statusText" class="status-text">Menyiapkan pelacak wajah...</p>
+      </div>
+    </section>
+
+    <!-- Photo Preview Modal -->
+    <section id="previewModal" class="preview-modal hidden" aria-label="Hasil Foto">
+      <div class="preview-card">
+        <img id="previewImg" alt="Foto Dino Cam" />
+        <div class="preview-actions">
+          <button id="btnRetake" class="secondary-btn" type="button">Ulangi</button>
+          <button id="btnSave" class="primary-btn" type="button">Simpan / Bagikan</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
