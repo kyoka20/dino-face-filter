@@ -7,7 +7,7 @@
  */
 
 const MODEL_CACHE = "dino-cam-mediapipe-v1";
-const APP_CACHE = "dino-cam-app-v5";
+const APP_CACHE = "dino-cam-app-v6";
 
 const IMMUTABLE_HOSTS = [
   "cdn.jsdelivr.net",

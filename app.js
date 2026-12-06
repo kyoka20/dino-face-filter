@@ -1,15 +1,32 @@
-import { DinoRenderer } from "./dinoRenderer.js?v=5";
-import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=5";
-import { DinoSoundFX } from "./soundFx.js?v=5";
+const APP_VERSION = 6;
+import { DinoRenderer } from "./dinoRenderer.js?v=6";
+import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=6";
+import { DinoSoundFX } from "./soundFx.js?v=6";
 
 const VISION_BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 
+// Auto-update checker for iOS/Android Home Screen PWAs (reloads automatically when GitHub has a newer version)
+async function checkForAppUpdate() {
+  try {
+    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && typeof data.v === "number" && data.v > APP_VERSION) {
+      window.location.replace(`./?v=${data.v}`);
+    }
+  } catch {
+    // Offline or network hiccup — ignore safely
+  }
+}
+
+checkForAppUpdate();
+
 // Register Smart Service Worker (caches 14MB MediaPipe model locally, network-first for app updates)
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(() => {});
 }
 
 // DOM Elements
@@ -145,6 +162,9 @@ window.addEventListener("resize", resizeCanvas);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     soundFx.setFireLevel(0);
+  } else {
+    // Re-check for new GitHub Pages version whenever Home Screen PWA resumes
+    checkForAppUpdate();
   }
 });
 
