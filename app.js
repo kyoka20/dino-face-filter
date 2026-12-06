@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { DinoRenderer } from "./dinoRenderer.js";
-import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js";
-import { DinoSoundFX } from "./soundFx.js";
+import { DinoRenderer } from "./dinoRenderer.js?v=3";
+import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=3";
+import { DinoSoundFX } from "./soundFx.js?v=3";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL_URL =
@@ -135,6 +135,11 @@ function resizeCanvas() {
 }
 
 window.addEventListener("resize", resizeCanvas);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    soundFx.setFireActive(false);
+  }
+});
 
 function getJawOpenScore(blendshapes) {
   if (!blendshapes || !blendshapes.categories) return 0;
@@ -216,11 +221,13 @@ function renderLoop(now) {
   dinoRenderer.pruneFaces(faces.length);
   fireSystem.pruneFaces(faces.length);
 
+  let anyFaceBreathingFire = false;
+
   for (let i = 0; i < faces.length; i++) {
     const landmarks = faces[i];
     const jawOpen = getJawOpenScore(blendshapesList[i]);
     const face = dinoRenderer.updateFaceState(i, landmarks, mapPoint, jawOpen, dt);
-    const { isOpen, justStarted } = fireSystem.updateMouthState(i, face.jaw);
+    const { isOpen } = fireSystem.updateMouthState(i, face.jaw);
 
     // Draw cute bright-green Dino hood around the face
     dinoRenderer.drawDinoCostume(ctx, face, isOpen, timeSec);
@@ -229,9 +236,7 @@ function renderLoop(now) {
     fireSystem.updateAndDrawFaceJet(ctx, i, face, isOpen, dt);
 
     if (isOpen) {
-      if (justStarted) {
-        soundFx.playFireWhoosh();
-      }
+      anyFaceBreathingFire = true;
 
       if (!hintDismissed) {
         hintDismissed = true;
@@ -239,6 +244,9 @@ function renderLoop(now) {
       }
     }
   }
+
+  // Continuous bassy fire roar + sub-bass ignition punch synced to mouth open state
+  soundFx.setFireActive(anyFaceBreathingFire);
 
   // 4. Update & render crisp fire embers on top
   fireSystem.updateEmbers(dt);

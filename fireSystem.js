@@ -38,7 +38,7 @@ export class FireBreathSystem {
     this.sheet.onload = () => {
       this.sheetLoaded = true;
     };
-    this.sheet.src = "./fire_sheet.webp";
+    this.sheet.src = "./fire_sheet.webp?v=3";
   }
 
   setFirePreset(level) {
