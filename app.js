@@ -210,10 +210,11 @@ function renderLoop(now) {
     };
   };
 
-  // 3. Process tracked faces & draw Dino costumes
+  // 3. Process tracked faces & draw Dino costumes + Blender 3D Fire Breath
   const faces = lastResults?.faceLandmarks || [];
   const blendshapesList = lastResults?.faceBlendshapes || [];
   dinoRenderer.pruneFaces(faces.length);
+  fireSystem.pruneFaces(faces.length);
 
   for (let i = 0; i < faces.length; i++) {
     const landmarks = faces[i];
@@ -224,10 +225,10 @@ function renderLoop(now) {
     // Draw cute bright-green Dino hood around the face
     dinoRenderer.drawDinoCostume(ctx, face, isOpen, timeSec);
 
-    if (isOpen) {
-      fireSystem.drawMouthGlow(ctx, face);
-      fireSystem.emitForFace(i, face, dt);
+    // Draw Blender 3D volumetric fire jet anchored to mouth
+    fireSystem.updateAndDrawFaceJet(ctx, i, face, isOpen, dt);
 
+    if (isOpen) {
       if (justStarted) {
         soundFx.playFireWhoosh();
       }
@@ -239,9 +240,9 @@ function renderLoop(now) {
     }
   }
 
-  // 4. Update & render fire breath particles on top
-  fireSystem.update(dt);
-  fireSystem.draw(ctx);
+  // 4. Update & render crisp fire embers on top
+  fireSystem.updateEmbers(dt);
+  fireSystem.drawEmbers(ctx);
 }
 
 // Button Handlers
