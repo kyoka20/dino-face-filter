@@ -1,11 +1,16 @@
-import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { DinoRenderer } from "./dinoRenderer.js?v=3";
-import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=3";
-import { DinoSoundFX } from "./soundFx.js?v=3";
+import { DinoRenderer } from "./dinoRenderer.js?v=4";
+import { FireBreathSystem, FIRE_PRESETS, MOUTH_PRESETS } from "./fireSystem.js?v=4";
+import { DinoSoundFX } from "./soundFx.js?v=4";
 
+const VISION_BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+// Register Smart Service Worker (caches 14MB MediaPipe model locally, network-first for app updates)
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
 
 // DOM Elements
 const video = document.getElementById("webcam");
@@ -55,11 +60,11 @@ let lastResults = null;
 let hintDismissed = false;
 let capturedBlob = null;
 
-// Preload MediaPipe FaceLandmarker in background immediately
+// Preload MediaPipe FaceLandmarker asynchronously without blocking UI or camera
 function preloadModel() {
   if (modelReadyPromise) return modelReadyPromise;
   modelReadyPromise = (async () => {
-    statusText.textContent = "Menyiapkan pelacak wajah AI...";
+    const { FaceLandmarker, FilesetResolver } = await import(VISION_BUNDLE_URL);
     const filesetResolver = await FilesetResolver.forVisionTasks(WASM_URL);
     try {
       faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
@@ -69,7 +74,7 @@ function preloadModel() {
         },
         outputFaceBlendshapes: true,
         runningMode: "VIDEO",
-        numFaces: 3,
+        numFaces: 2,
       });
     } catch {
       // Fallback to CPU delegate if GPU unavailable
@@ -80,19 +85,21 @@ function preloadModel() {
         },
         outputFaceBlendshapes: true,
         runningMode: "VIDEO",
-        numFaces: 3,
+        numFaces: 2,
       });
     }
-    statusText.textContent = "Siap! Klik tombol di atas untuk mulai.";
+    if (!hintDismissed) {
+      hintPill.textContent = "Buka mulut untuk sembur api! 🔥";
+    }
   })().catch((err) => {
     console.error("Model load error:", err);
-    statusText.textContent = "Gagal memuat model wajah. Cek koneksi internet lalu muat ulang.";
+    hintPill.textContent = "Gagal memuat filter wajah. Cek koneksi & refresh.";
     modelReadyPromise = null;
-    throw err;
   });
   return modelReadyPromise;
 }
 
+// Start warming up MediaPipe in the background right away
 preloadModel();
 
 async function startCamera(requestedFacing = facingMode) {
@@ -105,8 +112,8 @@ async function startCamera(requestedFacing = facingMode) {
     audio: false,
     video: {
       facingMode: { ideal: requestedFacing },
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
+      width: { ideal: 960 },
+      height: { ideal: 540 },
     },
   };
 
@@ -253,14 +260,22 @@ function renderLoop(now) {
   fireSystem.drawEmbers(ctx);
 }
 
-// Button Handlers
+// Button Handlers — Open camera INSTANTLY without waiting for 14MB AI model download!
 btnStart.addEventListener("click", async () => {
   soundFx.unlock();
   btnStart.disabled = true;
   btnStartText.textContent = "Membuka Kamera...";
 
+  // Ensure background model load is running (non-blocking)
+  preloadModel();
+
   try {
-    await Promise.all([preloadModel(), startCamera(facingMode)]);
+    await startCamera(facingMode);
+    // Re-unlock AudioContext AFTER getUserMedia (iOS Safari often suspends audio on camera start!)
+    soundFx.unlock();
+    if (!faceLandmarker && !hintDismissed) {
+      hintPill.textContent = "Menyiapkan filter dino...";
+    }
     startOverlay.classList.add("hidden");
     topBar.classList.remove("hidden");
     bottomBar.classList.remove("hidden");
@@ -272,7 +287,7 @@ btnStart.addEventListener("click", async () => {
     btnStart.disabled = false;
     btnStartText.textContent = "Coba Lagi";
     statusText.textContent =
-      "Izin kamera ditolak atau tidak tersedia. Pastikan buka lewat HTTPS & izinkan kamera.";
+      "Izin kamera ditolak atau tidak tersedia. Pastikan buka di Safari/Chrome & izinkan kamera.";
   }
 });
 
@@ -298,8 +313,9 @@ btnSettings.addEventListener("click", () => {
   btnSettings.classList.toggle("active", !isHidden);
 });
 
-// Close settings popover when tapping canvas
-canvas.addEventListener("click", () => {
+// Close settings popover when tapping canvas + ensure mobile audio stays unlocked
+canvas.addEventListener("pointerdown", () => {
+  soundFx.unlock();
   if (!settingsPanel.classList.contains("hidden")) {
     settingsPanel.classList.add("hidden");
     btnSettings.classList.remove("active");

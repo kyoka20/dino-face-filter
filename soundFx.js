@@ -1,15 +1,13 @@
 /**
- * Cinematic Bass-Heavy Fire Breath Audio Engine (Web Audio API DSP)
+ * Cinematic Bass-Heavy Fire Breath Audio Engine (Mobile-Optimized Web Audio DSP)
  *
- * Designed for rich, tactile, "eargasm" fire-breath sound on both headphones
- * and mobile speakers (iPhone / Android):
- *   1. Sub-Bass Ignition Punch ("FWOOM!"): deep 115Hz -> 42Hz pitch-drop + warm
- *      analog tube saturation so the bass hits hard even on phone speakers.
- *   2. Continuous Deep Roaring Flame Loop: stereo brownian/red rumble + resonant
- *      turbulent mid-band air jet that sustains smoothly while the mouth is open.
- *   3. Tactile Fire Crackles: organic micro-popping ember crackles (2.5-6kHz)
- *      layered into the stereo roar for ASMR-grade realism.
- *   4. Subtle Stereo Room Reverb + Master Soft-Clipper & Dynamics Compressor.
+ * Engineered to sound LOUD, THICK, BASSY, and SATISFYING on BOTH:
+ *  - Headphones / Desktop speakers (deep 45-100Hz sub-bass thump)
+ *  - iPhone / Android phone speakers (psychoacoustic 125-260Hz punchy mid-bass
+ *    + warm tube saturation harmonics + lush roaring fire & crisp crackles)
+ *
+ * Includes full iOS Safari unlock (audioSession="playback", silent buffer prime,
+ * post-getUserMedia resume, and automatic resume on touch).
  */
 
 export class DinoSoundFX {
@@ -19,18 +17,24 @@ export class DinoSoundFX {
     this.isActive = false;
     this.lastIgnitionMs = 0;
 
-    // Master bus & pre-baked stereo buffers
     this.masterGain = null;
     this.dryBus = null;
     this.reverbSend = null;
     this.roarBuffer = null;
     this.crackleBuffer = null;
-
-    // Currently sustaining fire loop nodes
     this.activeLoop = null;
   }
 
   unlock() {
+    // Allow sound even if iPhone physical silent switch is ON (iOS 17+ Safari)
+    try {
+      if (navigator.audioSession) {
+        navigator.audioSession.type = "playback";
+      }
+    } catch {
+      // Ignore if unsupported
+    }
+
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
@@ -38,8 +42,20 @@ export class DinoSoundFX {
       this._buildMasterChain();
       this._bakeBuffers();
     }
-    if (this.ctx.state === "suspended") {
+
+    if (this.ctx.state !== "running") {
       this.ctx.resume().catch(() => {});
+    }
+
+    // Play 1-sample silent buffer to firmly unlock iOS Safari AudioContext
+    try {
+      const silent = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+      const src = this.ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore
     }
   }
 
@@ -49,56 +65,64 @@ export class DinoSoundFX {
       this.setFireActive(false);
     }
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(val ? 0.95 : 0.0, this.ctx.currentTime, 0.04);
+      this.masterGain.gain.setTargetAtTime(val ? 1.0 : 0.0, this.ctx.currentTime, 0.03);
     }
   }
 
   _buildMasterChain() {
     const ctx = this.ctx;
 
-    // Warm analog tube saturation curve (adds rich 2nd/3rd bass harmonics for phone speakers)
+    // Warm analog tube saturation (generates rich 2nd/3rd bass harmonics audible on phone speakers!)
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) {
       const x = (i * 2) / 1024 - 1;
-      curve[i] = Math.tanh(x * 2.1) / Math.tanh(2.1);
+      curve[i] = Math.tanh(x * 2.6) / Math.tanh(2.6);
     }
     shaper.curve = curve;
     shaper.oversample = "2x";
 
-    // Low-shelf bass warmth boost (+5.5 dB below 130Hz)
-    const bassShelf = ctx.createBiquadFilter();
-    bassShelf.type = "lowshelf";
-    bassShelf.frequency.value = 135;
-    bassShelf.gain.value = 5.5;
+    // Psychoacoustic bass punch boost centered around 145Hz (hits hard on both phones & headphones)
+    const bassBoost = ctx.createBiquadFilter();
+    bassBoost.type = "peaking";
+    bassBoost.frequency.value = 145;
+    bassBoost.Q.value = 0.85;
+    bassBoost.gain.value = 7.5;
 
-    // Punchy Dynamics Compressor so fire feels thick & loud without ever clipping
+    // Sub-bass warmth shelf below 90Hz for headphones/big speakers
+    const subShelf = ctx.createBiquadFilter();
+    subShelf.type = "lowshelf";
+    subShelf.frequency.value = 95;
+    subShelf.gain.value = 5.0;
+
+    // Loud, thick Dynamics Compressor / Limiter
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 18;
-    comp.ratio.value = 5;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.14;
+    comp.threshold.value = -12;
+    comp.knee.value = 14;
+    comp.ratio.value = 6;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.12;
 
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.enabled ? 0.95 : 0.0;
+    this.masterGain.gain.value = this.enabled ? 1.0 : 0.0;
 
-    // Stereo Convolver Reverb (short warm cavern/air bloom for cinematic tail)
+    // Short warm stereo reverb for cinematic air bloom
     const convolver = ctx.createConvolver();
-    convolver.buffer = this._createReverbIR(0.65, 3.2);
+    convolver.buffer = this._createReverbIR(0.55, 3.4);
 
     this.reverbSend = ctx.createGain();
-    this.reverbSend.gain.value = 0.24;
+    this.reverbSend.gain.value = 0.25;
 
     this.dryBus = ctx.createGain();
     this.dryBus.gain.value = 1.0;
 
-    this.dryBus.connect(bassShelf);
+    this.dryBus.connect(bassBoost);
     this.dryBus.connect(this.reverbSend);
     this.reverbSend.connect(convolver);
-    convolver.connect(bassShelf);
+    convolver.connect(bassBoost);
 
-    bassShelf.connect(shaper);
+    bassBoost.connect(subShelf);
+    subShelf.connect(shaper);
     shaper.connect(comp);
     comp.connect(this.masterGain);
     this.masterGain.connect(ctx.destination);
@@ -115,28 +139,22 @@ export class DinoSoundFX {
       for (let i = 0; i < len; i++) {
         const env = Math.pow(1 - i / len, decay);
         const w = (Math.random() * 2 - 1) * env;
-        lp = lp * 0.72 + w * 0.28; // warm dark reverb tail
+        lp = lp * 0.7 + w * 0.3;
         d[i] = lp;
       }
     }
     return ir;
   }
 
-  /**
-   * Pre-bakes seamless 2.4s stereo audio buffers:
-   *  - roarBuffer: deep turbulent fire rumble (layered brown + pink noise with crossfade loop)
-   *  - crackleBuffer: organic fire crackles & ember pops
-   */
   _bakeBuffers() {
     const ctx = this.ctx;
     const sr = ctx.sampleRate;
     const dur = 2.4;
     const len = Math.floor(sr * dur);
-
-    // 1. Deep Stereo Fire Roar Buffer (seamless loop via circular crossfade)
-    const roar = ctx.createBuffer(2, len, sr);
     const fadeSamples = Math.floor(sr * 0.25);
 
+    // 1. Thick Stereo Fire Roar Buffer (brownian rumble + rich pink flamethrower body)
+    const roar = ctx.createBuffer(2, len, sr);
     for (let ch = 0; ch < 2; ch++) {
       const raw = new Float32Array(len + fadeSamples);
       let brown = 0;
@@ -144,25 +162,21 @@ export class DinoSoundFX {
 
       for (let i = 0; i < raw.length; i++) {
         const white = Math.random() * 2 - 1;
-        // Deep brownian sub-rumble
-        brown = (brown + 0.025 * white) / 1.025;
-        // Paul Kellet pink noise for rich mid-range flame body
+        brown = (brown + 0.032 * white) / 1.032;
         b0 = 0.99886 * b0 + white * 0.0555179;
         b1 = 0.99332 * b1 + white * 0.0750759;
         b2 = 0.96900 * b2 + white * 0.1538520;
         b3 = 0.86650 * b3 + white * 0.3104856;
         b4 = 0.55000 * b4 + white * 0.5329522;
         b5 = -0.7616 * b5 - white * 0.0168980;
-        const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.065;
+        const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.085;
         b6 = white * 0.115926;
 
-        // Subtle organic flame flutter modulation
         const t = i / sr;
-        const flutter = 0.82 + 0.18 * Math.sin(t * 17.5 + ch * 1.4) * Math.sin(t * 7.3);
-        raw[i] = (brown * 3.4 + pink * 1.15) * flutter;
+        const flutter = 0.8 + 0.2 * Math.sin(t * 18.0 + ch * 1.3) * Math.sin(t * 7.5);
+        raw[i] = (brown * 4.2 + pink * 1.55) * flutter;
       }
 
-      // Seamless loop crossfade
       const out = roar.getChannelData(ch);
       for (let i = 0; i < len; i++) {
         if (i < fadeSamples) {
@@ -175,16 +189,15 @@ export class DinoSoundFX {
     }
     this.roarBuffer = roar;
 
-    // 2. Tactile ASMR Fire Crackle Buffer (crisp ember micro-pops)
+    // 2. Crisp ASMR Fire Crackle Buffer
     const crackle = ctx.createBuffer(2, len, sr);
     for (let ch = 0; ch < 2; ch++) {
       const d = crackle.getChannelData(ch);
-      const popCount = 55;
-      for (let p = 0; p < popCount; p++) {
+      for (let p = 0; p < 65; p++) {
         const start = Math.floor(Math.random() * (len - 400));
-        const popLen = 35 + Math.floor(Math.random() * 140);
-        const amp = 0.25 + Math.random() * 0.75;
-        const freq = 2200 + Math.random() * 4200;
+        const popLen = 35 + Math.floor(Math.random() * 130);
+        const amp = 0.35 + Math.random() * 0.65;
+        const freq = 2000 + Math.random() * 3800;
         for (let k = 0; k < popLen && start + k < len; k++) {
           const env = Math.exp(-k / (popLen * 0.22));
           d[start + k] += (Math.random() * 2 - 1) * Math.sin((k / sr) * freq * Math.PI * 2) * env * amp;
@@ -194,13 +207,6 @@ export class DinoSoundFX {
     this.crackleBuffer = crackle;
   }
 
-  /**
-   * Call every frame with whether ANY face is currently breathing fire.
-   * Handles:
-   *  - Punchy sub-bass ignition "FWOOM!" on start (rate-limited)
-   *  - Smooth continuous bassy roaring fire + crackles while mouth stays open
-   *  - Lush reverberant fade-out tail when mouth closes
-   */
   setFireActive(active) {
     if (!this.enabled || !this.ctx || !this.roarBuffer) {
       if (!active && this.activeLoop) {
@@ -208,6 +214,11 @@ export class DinoSoundFX {
       }
       this.isActive = false;
       return;
+    }
+
+    // Auto-recover if iOS Safari suspended/interrupted AudioContext after getUserMedia
+    if (active && this.ctx.state !== "running") {
+      this.ctx.resume().catch(() => {});
     }
 
     if (active && !this.isActive) {
@@ -220,27 +231,24 @@ export class DinoSoundFX {
     }
   }
 
-  /**
-   * Deep, satisfying sub-bass "FWOOM!" ignition drop + warm whoosh burst.
-   */
   _triggerIgnitionPunch() {
     const nowMs = performance.now();
-    if (nowMs - this.lastIgnitionMs < 320) return;
+    if (nowMs - this.lastIgnitionMs < 300) return;
     this.lastIgnitionMs = nowMs;
 
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Layer A: Deep Sub-Bass Drop (118Hz -> 44Hz) for chest-thumping ignition
+    // Layer A: Deep Sub-Bass Ignition Drop (125Hz -> 46Hz)
     const subOsc = ctx.createOscillator();
     const subGain = ctx.createGain();
     subOsc.type = "sine";
-    subOsc.frequency.setValueAtTime(118, now);
-    subOsc.frequency.exponentialRampToValueAtTime(52, now + 0.12);
-    subOsc.frequency.exponentialRampToValueAtTime(38, now + 0.34);
+    subOsc.frequency.setValueAtTime(125, now);
+    subOsc.frequency.exponentialRampToValueAtTime(58, now + 0.11);
+    subOsc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
 
     subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(0.75, now + 0.018);
+    subGain.gain.linearRampToValueAtTime(0.92, now + 0.015);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
     subOsc.connect(subGain);
@@ -248,42 +256,43 @@ export class DinoSoundFX {
     subOsc.start(now);
     subOsc.stop(now + 0.40);
 
-    // Layer B: Warm Bass Harmonic Punch (triangle 155Hz -> 68Hz, audible on iPhone speakers!)
-    const harmOsc = ctx.createOscillator();
-    const harmFilter = ctx.createBiquadFilter();
-    const harmGain = ctx.createGain();
-    harmOsc.type = "triangle";
-    harmOsc.frequency.setValueAtTime(160, now);
-    harmOsc.frequency.exponentialRampToValueAtTime(68, now + 0.16);
+    // Layer B: Punchy Phone-Speaker Bass Harmonic ("BOOF!" 210Hz -> 95Hz)
+    const midBass = ctx.createOscillator();
+    const midFilter = ctx.createBiquadFilter();
+    const midGain = ctx.createGain();
+    midBass.type = "sawtooth";
+    midBass.frequency.setValueAtTime(210, now);
+    midBass.frequency.exponentialRampToValueAtTime(92, now + 0.16);
 
-    harmFilter.type = "lowpass";
-    harmFilter.frequency.setValueAtTime(320, now);
+    midFilter.type = "lowpass";
+    midFilter.frequency.setValueAtTime(460, now);
+    midFilter.frequency.exponentialRampToValueAtTime(160, now + 0.22);
 
-    harmGain.gain.setValueAtTime(0.001, now);
-    harmGain.gain.linearRampToValueAtTime(0.38, now + 0.015);
-    harmGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    midGain.gain.setValueAtTime(0.001, now);
+    midGain.gain.linearRampToValueAtTime(0.68, now + 0.012);
+    midGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
 
-    harmOsc.connect(harmFilter);
-    harmFilter.connect(harmGain);
-    harmGain.connect(this.dryBus);
-    harmOsc.start(now);
-    harmOsc.stop(now + 0.26);
+    midBass.connect(midFilter);
+    midFilter.connect(midGain);
+    midGain.connect(this.dryBus);
+    midBass.start(now);
+    midBass.stop(now + 0.28);
 
-    // Layer C: Fast Air-Ignition "WHOOSH!" sweep
+    // Layer C: Explosive Air-Ignition "FWOOSH!" sweep
     const burst = ctx.createBufferSource();
     burst.buffer = this.roarBuffer;
     burst.loop = true;
 
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
-    bp.Q.value = 0.85;
-    bp.frequency.setValueAtTime(220, now);
-    bp.frequency.exponentialRampToValueAtTime(980, now + 0.09);
-    bp.frequency.exponentialRampToValueAtTime(260, now + 0.36);
+    bp.Q.value = 0.75;
+    bp.frequency.setValueAtTime(260, now);
+    bp.frequency.exponentialRampToValueAtTime(1250, now + 0.085);
+    bp.frequency.exponentialRampToValueAtTime(320, now + 0.36);
 
     const bGain = ctx.createGain();
     bGain.gain.setValueAtTime(0.001, now);
-    bGain.gain.linearRampToValueAtTime(0.62, now + 0.045);
+    bGain.gain.linearRampToValueAtTime(0.88, now + 0.035);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
     burst.connect(bp);
@@ -293,9 +302,6 @@ export class DinoSoundFX {
     burst.stop(now + 0.40);
   }
 
-  /**
-   * Starts the continuous bassy flamethrower roar + subtle crisp crackle bed.
-   */
   _startRoarLoop() {
     if (this.activeLoop) {
       this._stopRoarLoop();
@@ -305,45 +311,44 @@ export class DinoSoundFX {
     const now = ctx.currentTime;
     const offset = Math.random() * 1.5;
 
-    // 1. Deep Roaring Flame Body (Lowpass swept by slow organic LFO)
+    // 1. Thick Bassy Flamethrower Roar
     const roarSrc = ctx.createBufferSource();
     roarSrc.buffer = this.roarBuffer;
     roarSrc.loop = true;
 
     const roarLP = ctx.createBiquadFilter();
     roarLP.type = "lowpass";
-    roarLP.frequency.setValueAtTime(340, now);
-    roarLP.Q.value = 1.6;
+    roarLP.frequency.setValueAtTime(520, now);
+    roarLP.Q.value = 1.4;
 
-    // Organic LFO modulates roar cutoff (260Hz <-> 520Hz) so flame breathes alive!
     const lfo = ctx.createOscillator();
     const lfoDepth = ctx.createGain();
     lfo.type = "sine";
-    lfo.frequency.value = 5.4;
-    lfoDepth.gain.value = 135;
+    lfo.frequency.value = 5.8;
+    lfoDepth.gain.value = 180;
     lfo.connect(lfoDepth);
     lfoDepth.connect(roarLP.frequency);
 
     const roarGain = ctx.createGain();
     roarGain.gain.setValueAtTime(0.001, now);
-    roarGain.gain.linearRampToValueAtTime(0.68, now + 0.08);
+    roarGain.gain.linearRampToValueAtTime(0.92, now + 0.07);
 
     roarSrc.connect(roarLP);
     roarLP.connect(roarGain);
     roarGain.connect(this.dryBus);
 
-    // 2. Crisp Fire Crackles Layer
+    // 2. Crisp Fire Crackles
     const crackleSrc = ctx.createBufferSource();
     crackleSrc.buffer = this.crackleBuffer;
     crackleSrc.loop = true;
 
     const crackleHP = ctx.createBiquadFilter();
     crackleHP.type = "highpass";
-    crackleHP.frequency.value = 1900;
+    crackleHP.frequency.value = 1800;
 
     const crackleGain = ctx.createGain();
     crackleGain.gain.setValueAtTime(0.001, now);
-    crackleGain.gain.linearRampToValueAtTime(0.28, now + 0.12);
+    crackleGain.gain.linearRampToValueAtTime(0.42, now + 0.1);
 
     crackleSrc.connect(crackleHP);
     crackleHP.connect(crackleGain);
@@ -363,9 +368,6 @@ export class DinoSoundFX {
     };
   }
 
-  /**
-   * Smoothly sweeps down & fades out the roaring fire with a satisfying warm tail.
-   */
   _stopRoarLoop() {
     if (!this.activeLoop || !this.ctx) return;
     const loop = this.activeLoop;
@@ -376,19 +378,19 @@ export class DinoSoundFX {
 
     try {
       loop.roarLP.frequency.cancelScheduledValues(now);
-      loop.roarLP.frequency.setTargetAtTime(110, now, 0.07);
+      loop.roarLP.frequency.setTargetAtTime(120, now, 0.065);
 
       loop.roarGain.gain.cancelScheduledValues(now);
-      loop.roarGain.gain.setTargetAtTime(0.0001, now, 0.065);
+      loop.roarGain.gain.setTargetAtTime(0.0001, now, 0.06);
 
       loop.crackleGain.gain.cancelScheduledValues(now);
-      loop.crackleGain.gain.setTargetAtTime(0.0001, now, 0.045);
+      loop.crackleGain.gain.setTargetAtTime(0.0001, now, 0.04);
 
       loop.roarSrc.stop(now + tail + 0.08);
       loop.crackleSrc.stop(now + tail + 0.08);
       loop.lfo.stop(now + tail + 0.08);
     } catch {
-      // Ignore already-stopped nodes
+      // Ignore
     }
   }
 }
